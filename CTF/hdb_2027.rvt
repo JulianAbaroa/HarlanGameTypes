@@ -1750,6 +1750,10 @@ if opt_weak_weapon_traits == 1 then
 
         if  c_weapon.is_of_type(shotgun)
             or c_weapon.is_of_type(concussion_rifle)
+            or c_weapon.is_of_type(assault_rifle)
+            or c_weapon.is_of_type(plasma_rifle)
+            or c_weapon.is_of_type(plasma_repeater)
+            or c_weapon.is_of_type(spiker)
         then
             current_player.apply_traits(weak_weapon_traits)
         end
