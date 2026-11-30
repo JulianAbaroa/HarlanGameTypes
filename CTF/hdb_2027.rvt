@@ -1104,10 +1104,10 @@ for each team do
             current_player.is_returning_flag = 0
 
             if current_player.team == current_team and flag_zone.shape_contains(current_player.biped) then
-                temp_object = no_object
-                temp_object = current_player.get_vehicle()
+                -- temp_object = no_object
+                -- temp_object = current_player.get_vehicle()
 
-                if temp_object == no_object then
+                -- if temp_object == no_object then
                     current_player.is_returning_flag = 1
                     returning_count += 1
                     temp_object = no_object
@@ -1116,7 +1116,7 @@ for each team do
                     if temp_object != no_object and temp_object.is_of_type(flag) then
                         returning_count += 2 -- flag carrier is equivalent to 3 players
                     end
-                end
+                -- end
             end
         end
 
@@ -1745,15 +1745,20 @@ end
 --------------------------------------------------------------------------------
 if opt_weak_weapon_traits == 1 then
     for each player do
-        alias c_weapon = allocate temporary object
-        c_weapon = current_player.get_weapon(primary)
+        alias c_weapon  = allocate temporary object
+        alias c_vehicle = allocate temporary object
+        c_weapon  = current_player.get_weapon(primary)
+        c_vehicle = current_player.get_vehicle()
 
-        if  c_weapon.is_of_type(shotgun)
-            or c_weapon.is_of_type(concussion_rifle)
-            or c_weapon.is_of_type(assault_rifle)
-            or c_weapon.is_of_type(plasma_rifle)
-            or c_weapon.is_of_type(plasma_repeater)
-            or c_weapon.is_of_type(spiker)
+        if  c_vehicle == no_object
+            and c_weapon.is_of_type(shotgun)
+            or  c_weapon.is_of_type(concussion_rifle)
+            or  c_weapon.is_of_type(assault_rifle)
+            or  c_weapon.is_of_type(plasma_rifle)
+            or  c_weapon.is_of_type(plasma_repeater)
+            or  c_weapon.is_of_type(spiker)
+            or  c_weapon.is_of_type(plasma_pistol)
+            or  c_weapon.is_of_type(magnum)
         then
             current_player.apply_traits(weak_weapon_traits)
         end
