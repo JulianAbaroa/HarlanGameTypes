@@ -31,7 +31,7 @@
 --------------------------------------------------------------------------------
 -- CUSTOM TELEPORTS: converts hill_markers and capture_plates into functional teleports when using the "teleporter" label.
 -- BLINKSHOT: players who destroy monitors labeled as "blinkshot" are teleported to their position.
--- EQUIP ZONES: objects labeled "equip_zone" swap your armor ability for a jetpack.
+-- AA SPAWNERS: objects labeled "aa_spawn" keep an armor ability (picked by team) on them; taking it deletes the ability you held.
 -- SPECIAL WEAPON TRAITS: apply limited traits to players holding certain weapons.
 -- WEAK WEAPON TRAITS: apply buff traits to players holding one of the weakest weapons.
 -- FALCON DETECTION: allows players to know if there's falcons on teleports before using them.
@@ -107,7 +107,7 @@ end
 alias opt_score_to_win          = script_option[0]  -- gt; points to win (0 = unlimited); replaces the built-in score to win, which must be set to unlimited
 alias opt_lead_to_win           = script_option[1]  -- ctf; point lead required to end the round early (0 disables lead to win)
 alias opt_time_limit            = script_option[2]  -- gt; time limit in minutes (-1 = map default, 0 = unlimited, showing elapsed time); replaces the built-in time limit, which must be set to 60
-alias opt_recovery_time         = script_option[3]  -- ctf; time to recover the flag in seconds (-1 = map default)
+alias opt_recovery_time         = script_option[3]  -- ctf; time to recover the flag in seconds (-1 = map default, 60 or 90; the progress bar is only exact for 60 and 90)
 alias opt_auto_recover          = script_option[4]  -- ctf; whether dropped flags recover automatically over time
 alias opt_sides                 = script_option[5]  -- ctf; see (sides) enum
 alias opt_flag_at_home          = script_option[6]  -- ctf; flag must be at home to capture
@@ -207,7 +207,7 @@ alias performance                   = player.number[7] -- gt; 0-100 combined per
 
 alias blinkshot                     = player.object[0] -- gt; blinkshot monitor this player is currently attached to
 alias hologram_biped                = player.object[1] -- gt; biped this player's hologram is currently disguised as
-alias spawned_jetpack               = player.object[2] -- gt; last jetpack an equip_zone spawned for this player
+alias last_aa                       = player.object[2] -- gt; the armor ability this player held last tick (to delete it once swapped for a spawner's)
 alias tracked_powerup               = player.object[3] -- gt; nearest powerup tracked on this player; no_object next tick = picked up
 
 -- alias ...                        = player.player[0] -- gt; unused
@@ -223,12 +223,13 @@ alias tracked_powerup               = player.object[3] -- gt; nearest powerup tr
 alias carrier_cooldown_timer        = player.timer[0] -- ctf; remaining cooldown traits duration after throwing the flag
 alias carry_time_update_interval    = player.timer[1] -- ctf; throttle used to increment carry_time once per second
 alias announce_start_timer          = player.timer[2] -- ctf; countdown before the game start message/incident is shown
-alias jetpack_cooldown              = player.timer[3] -- gt; short cooldown so an equip_zone doesn't spawn one every tick
+-- alias ...                        = player.timer[3] -- gt; unused
 
 alias state                         = object.number[0] -- ctf; flag state, see (flag_state) enum
 alias delay                         = object.number[0] -- gt; generic tick counter reused by teleports and blinkshot for timing detach/despawn
 alias scale_result                  = object.number[0] -- gt; final scale percentage calculated by the scale system
 alias is_blocked                    = object.number[0] -- gt; whether this push_receiver is currently blocked by a falcon
+alias is_spawned                    = object.number[0] -- gt; on an armor ability: 1 if an aa_spawn created it (deleted when dropped)
 alias math_remainder                = object.number[1] -- gt; fractional remainder used by math_precision_calculator
 alias is_prepared                   = object.number[1] -- gt; whether this falcon's grace_timer has been initialized
 alias announced_flag_take           = object.number[2] -- ctf; whether the flag-grabbed incident has already been sent for this flag
@@ -243,7 +244,7 @@ alias zone                          = object.object[0] -- ctf; flag zone, bounda
 alias linked_teleport               = object.object[0] -- gt; the paired custom teleport this one sends players to
 alias saved_teleport                = object.object[0] -- gt; teleport a biped is currently mid-transit through
 alias blinkshot                     = object.object[0] -- gt; blinkshot monitor spawned at this blink_spawn point
--- alias ...                        = object.object[1] -- gt; unused
+alias spawned_aa                    = object.object[1] -- gt; on an aa_spawn: the armor ability waiting on it
 -- alias ...                        = object.object[2] -- gt; unused
 -- alias ...                        = object.object[3] -- gt; unused
 
@@ -255,12 +256,12 @@ alias last_carrier                  = object.player[0] -- ctf; last player known
 -- alias ...                        = object.team[0] -- gt; unused
 -- alias ...                        = object.team[1] -- gt; unused
 
-alias recovery_timer                = object.timer[0] -- ctf; time remaining before a dropped/away flag resets
+alias recovery_timer                = object.timer[0] -- ctf; time remaining before a dropped/away flag resets; initial value 60 = progress bar "full" for 60 s flags
 alias grace_timer                   = object.timer[0] -- ctf; time a falcon has spent blocking a push_receiver, used to trigger ejection
 -- alias return_timer               = object.timer[1] -- ctf; unused
 alias falcon_idle_timer             = object.timer[1] -- gt; ticks a pusher falcon has been idle, used to despawn it
 alias notification_throttle         = object.timer[2] -- ctf; throttle between flag take/drop notification checks
--- alias ...                        = object.timer[3] -- gt; unused
+alias recovery_timer_long           = object.timer[3] -- ctf; flag zone copy of recovery_timer; initial value 90 = progress bar "full" for 90 s flags
 
 -- alias ...                        = team.number[0] -- gt; unused
 -- alias ...                        = team.number[1] -- gt; unused
@@ -323,8 +324,7 @@ declare player.engagement_ema               with network priority low   -- gt; s
 declare player.performance                  with network priority low   -- gt; 0-100 combined performance score used by the MVP system
 declare player.powerup_distance             with network priority local = -1 -- gt; distance to the powerup tracked on this player this tick; -1 = none
 declare player.tracked_powerup              with network priority local -- gt; nearest powerup tracked on this player
-declare player.spawned_jetpack              with network priority low   -- gt; last jetpack an equip_zone spawned for this player
-declare player.jetpack_cooldown                                         -- gt; short cooldown so an equip_zone doesn't spawn one every tick
+declare player.last_aa                      with network priority low   -- gt; the armor ability this player held last tick
 
 declare object.state                        with network priority low       -- ctf; flag state, see (flag_state) enum
 -- declare object.number[1]                 with network priority low = 1   -- ctf; unused
@@ -333,9 +333,12 @@ declare object.announced_flag_drop          with network priority local     -- c
 declare object.zone                         with network priority low       -- ctf; flag zone, boundary centered on flag
 declare object.is_pusher                    with network priority low = 0   -- gt; whether this falcon is currently being used by a pusher
 declare object.has_powerup                  with network priority low       -- gt; on a player's biped: picked up a powerup
+declare object.spawned_aa                   with network priority low       -- gt; on an aa_spawn: the armor ability waiting on it
 declare object.last_carrier                 with network priority low       -- ctf; last player known to have carried this flag
 -- declare object.return_timer              = 0                             -- ctf; unused
+declare object.recovery_timer               = MAP_RECOVERY_TIME             -- ctf; progress bar "full" for 60 s flags (also falcons' grace_timer, which counts up to 15, so keep this above 15)
 declare object.falcon_idle_timer            = opt_falcon_despawning         -- gt; ticks a pusher falcon has been idle, used to despawn it
+declare object.recovery_timer_long          = MAP_RECOVERY_TIME_LONG        -- ctf; progress bar "full" for 90 s flags
 declare object.notification_throttle        = 3                             -- ctf; throttle between flag take/drop notification checks
 
 declare team.flag_point                 with network priority low   -- ctf; spawn and drop point
@@ -986,6 +989,7 @@ for each team do
         current_flag.state = flag_state.carried
         current_flag.recovery_timer = recovery_time
         flag_zone.recovery_timer = recovery_time
+        flag_zone.recovery_timer_long = recovery_time
         flag_zone.set_progress_bar(object.recovery_timer, no_one)
         sudden_death_enabled = 1
         flag_carrier.carrier_cooldown_timer = opt_carrier_cooldown
@@ -1067,7 +1071,12 @@ for each team do
 
         flag_zone = current_flag.zone 
         current_flag.state = flag_state.dropped
-        flag_zone.set_progress_bar(object.recovery_timer, allies)
+        -- use the timer whose "full" matches the recovery time
+        if recovery_time == MAP_RECOVERY_TIME_LONG then
+            flag_zone.set_progress_bar(object.recovery_timer_long, allies)
+        alt
+            flag_zone.set_progress_bar(object.recovery_timer, allies)
+        end
         current_flag.set_waypoint_icon(flag)
         current_flag.set_waypoint_visibility(everyone)
         current_team.flag.set_waypoint_priority(high)
@@ -1144,8 +1153,9 @@ for each team do
             current_flag.set_waypoint_priority(high)
         end
 
-        -- sync flag timer to zone timer for waypoint display
+        -- sync flag timer to zone timer for waypoint display, and the 90 s copy for the progress bar
         current_flag.recovery_timer = flag_zone.recovery_timer
+        flag_zone.recovery_timer_long = flag_zone.recovery_timer
 
         -- only show waypoint timer after 1 second has passed
         if current_flag.recovery_timer < recovery_time then
@@ -1304,6 +1314,7 @@ for each object with label all_flags do
         flag_zone.set_shape(cylinder, FLAG_ZONE_RADIUS, 10, 5)
         flag_zone.set_shape_visibility(no_one)
         flag_zone.recovery_timer = recovery_time
+        flag_zone.recovery_timer_long = recovery_time
         flag_zone.attach_to(current_object, 0, 0, 0, relative)
         flag_zone.team = current_object.team
     end
@@ -1662,59 +1673,71 @@ for each player do
 end
 
 --------------------------------------------------------------------------------
--- EQUIP ZONES:
--- objects labeled "equip_zone" swap your armor ability for a jetpack.
+-- AA SPAWNERS:
+-- objects labeled "aa_spawn" keep an armor ability on them, picked by their team:
+-- 0 Red = Drop Shield, 1 Blue = Active Camo, 2 Green = Sprint, 3 Orange = Evade,
+-- 4 Purple = Jetpack, 5 Gold = Armor Lock, 6 Brown = Hologram (any other team: nothing).
+-- taking it deletes the ability you were holding, and dropping a spawner ability
+-- (swapping it away or dying with it) deletes it too.
 --------------------------------------------------------------------------------
 for each player do
-    current_player.jetpack_cooldown.set_rate(-100%)
+    alias aa           = allocate temporary object
+    alias prev_aa      = allocate temporary object
+    alias took_spawned = allocate temporary number
+    aa           = current_player.get_armor_ability()
+    prev_aa      = current_player.last_aa
+    took_spawned = 0
 
-    -- a second after a swap: if anyone is holding the spawned ability, forget it (it's theirs now);
-    -- if nobody is, it was never picked up, so delete it
-    if current_player.spawned_jetpack != no_object and current_player.jetpack_cooldown.is_zero() then
-        alias owner      = allocate temporary player
-        alias spawn      = allocate temporary object
-        alias spawn_held = allocate temporary number
-        owner      = current_player
-        spawn      = current_player.spawned_jetpack
-        spawn_held = 0
-
-        for each player do
-            alias other_aa = allocate temporary object
-            other_aa = no_object
-            other_aa = current_player.get_armor_ability()
-            if other_aa == spawn then
-                spawn_held = 1
-            end
+    for each object with label "aa_spawn" do
+        if aa != no_object and current_object.spawned_aa == aa then
+            took_spawned = 1
+            current_object.spawned_aa = no_object -- spawner makes a new one below
         end
-
-        if spawn_held == 0 then
-            spawn.delete()
-        end
-        owner.spawned_jetpack = no_object
     end
 
-    for each object with label "equip_zone" do
-        current_object.set_shape_visibility(everyone)
-
-        if current_object.shape_contains(current_player.biped) then
-            alias aa      = allocate temporary object
-            alias vehicle = allocate temporary object
-            aa      = no_object
-            aa      = current_player.get_armor_ability()
-            vehicle = no_object
-            vehicle = current_player.get_vehicle()
-
-            -- only swap when on foot, not mid-use, and the last spawned one has had time to be picked up
-            if  vehicle == no_object
-                and not aa.is_in_use()
-                and not aa.is_of_type(jetpack)
-                and current_player.jetpack_cooldown.is_zero()
-            then
-                aa.delete()
-                current_player.spawned_jetpack = current_player.biped.place_at_me(jetpack, none, none, 0, 0, 0, none)
-                current_player.jetpack_cooldown = 1
-            end
+    -- they let go of their previous ability: delete it if they swapped it for a
+    -- spawner's, or if it came from a spawner itself (swapped away or died with it)
+    if prev_aa != aa then
+        if took_spawned == 1 or prev_aa.is_spawned == 1 then
+            prev_aa.delete()
         end
+    end
+
+    current_player.last_aa = aa
+end
+
+for each object with label "aa_spawn" do
+    alias spawner = allocate temporary object
+    spawner = current_object
+
+    if spawner.spawned_aa == no_object then
+        alias new_aa = allocate temporary object
+        new_aa = no_object
+
+        if spawner.team == team[0] then
+            new_aa = spawner.place_at_me(drop_shield, none, none, 0, 0, 0, none)
+        end
+        if spawner.team == team[1] then
+            new_aa = spawner.place_at_me(active_camo_aa, none, none, 0, 0, 0, none)
+        end
+        if spawner.team == team[2] then
+            new_aa = spawner.place_at_me(sprint, none, none, 0, 0, 0, none)
+        end
+        if spawner.team == team[3] then
+            new_aa = spawner.place_at_me(evade, none, none, 0, 0, 0, none)
+        end
+        if spawner.team == team[4] then
+            new_aa = spawner.place_at_me(jetpack, none, none, 0, 0, 0, none)
+        end
+        if spawner.team == team[5] then
+            new_aa = spawner.place_at_me(armor_lock, none, none, 0, 0, 0, none)
+        end
+        if spawner.team == team[6] then
+            new_aa = spawner.place_at_me(hologram, none, none, 0, 0, 0, none)
+        end
+
+        new_aa.is_spawned = 1
+        spawner.spawned_aa = new_aa
     end
 end
 
