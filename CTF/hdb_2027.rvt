@@ -33,7 +33,7 @@
 -- BLINKSHOT: players who destroy monitors labeled as "blinkshot" are teleported to their position.
 -- AA SPAWNERS: objects labeled "aa_spawn" keep an armor ability (picked by team) on them; taking it deletes the ability you held.
 -- SPECIAL WEAPON TRAITS: apply limited traits to players holding certain weapons.
--- WEAK WEAPON TRAITS: apply buff traits to players holding one of the weakest weapons.
+-- WEAK WEAPON TRAITS: apply buff traits to players holding one of the weakest weapons, or using a forge turret.
 -- FALCON DETECTION: allows players to know if there's falcons on teleports before using them.
 -- PUSH TELEPORTS: systems that prevents reciever teleports from being blocked by falcons.
 -- PREVENT FLAG GRIEFING: resets flag if flag should be at home but is away.
@@ -41,10 +41,9 @@
 -- FLAG CARRIER INVULNERABILITY: applies traits when flag is grabbed for a very short period of time.
 -- PLAYER PERFORMANCE (THROTTLED): 0-100 individual performance score, combining rating and engagement.
 -- MVP ALERT: system that shows in the event-feed who the best performing player is.
--- FALCON FLAG CARRIER ALERT: ui alert that warns falcon users that flag carrier cannot use the falcon seats.
+-- FALCON FLAG CARRIER ALERT: ui alert that warns falcon users near a carried flag that flag carriers cannot use the falcon seats.
 -- FALCON DESPAWNING: detects pusher falcons, to despawn them faster.
 -- FLAG KILL HEAL: flag carriers who kill someone have their shields and health refilled.
--- CUSTOM POWERUP: picking up a powerup labeled "powerup" applies powerup_traits until death.
 -- BETRAYERS: system that penalizes players who have committed more than a certain number of betrayals.
 --------------------------------------------------------------------------------
 -- DEATH BLINKSHOT: players who destroy monitors labeled as "blinkshot" are teleported to their position.
@@ -119,14 +118,13 @@ alias opt_flag_heal             = script_option[11] -- gt; flag carriers who kil
 alias opt_weak_weapon_traits    = script_option[12] -- gt; applies weak_weapon_traits to players holding one of the weakest weapons (0 = off, 1 = on)
 
 -- Traits:
-alias powerup_traits            = script_traits[0] -- gt; applied from picking up a powerup until death
-alias carrier_traits            = script_traits[1] -- ctf; applied while a player grabs the flag
-alias cooldown_traits           = script_traits[2] -- ctf; applied for a limited period of time whenever a flag carrier throws the flag
-alias betrayer_traits           = script_traits[3] -- gt; applied when a player betrays N times
-alias special_weapon_traits     = script_traits[4] -- gt; applied whenever a player has equipped X weapon
-alias hologram_traits           = script_traits[5] -- gt; applied while a hologram exists
-alias armor_lock_traits         = script_traits[6] -- gt; applied while the player has equipped armor lock
-alias weak_weapon_traits        = script_traits[7] -- gt; applied while the player's primary weapon is one of the weakest weapons
+alias carrier_traits            = script_traits[0] -- ctf; applied while a player grabs the flag
+alias cooldown_traits           = script_traits[1] -- ctf; applied for a limited period of time whenever a flag carrier throws the flag
+alias betrayer_traits           = script_traits[2] -- gt; applied when a player betrays N times
+alias special_weapon_traits     = script_traits[3] -- gt; applied whenever a player has equipped X weapon
+alias hologram_traits           = script_traits[4] -- gt; applied while a hologram exists
+alias armor_lock_traits         = script_traits[5] -- gt; applied while the player has equipped armor lock
+alias weak_weapon_traits        = script_traits[6] -- gt; applied while the player's primary weapon is one of the weakest weapons
 
 -- Script widgets:
 alias ui_alert          = script_widget[0] -- ctf; shows a message about flag must be at home to capture
@@ -201,14 +199,14 @@ alias is_returning_flag             = player.number[1] -- ctf; whether this play
 alias betrayals                     = player.number[2] -- gt; number of betrayals committed by this player
 alias role                          = player.number[3] -- gt; this player's current role, see (player_role) enum
 alias invincible_ticks              = player.number[4] -- gt; ticks elapsed while carrying the flag under opt_invulnerable_ticks
-alias powerup_distance              = player.number[5] -- gt; distance to the powerup tracked on this player this tick; -1 = none
+-- alias ...                        = player.number[5] -- gt; unused
 alias engagement_ema                = player.number[6] -- gt; smoothed win rate of this player's pusher/defender engagements
 alias performance                   = player.number[7] -- gt; 0-100 combined performance score used by the MVP system
 
 alias blinkshot                     = player.object[0] -- gt; blinkshot monitor this player is currently attached to
 alias hologram_biped                = player.object[1] -- gt; biped this player's hologram is currently disguised as
 alias last_aa                       = player.object[2] -- gt; the armor ability this player held last tick (to delete it once swapped for a spawner's)
-alias tracked_powerup               = player.object[3] -- gt; nearest powerup tracked on this player; no_object next tick = picked up
+-- alias ...                        = player.object[3] -- gt; unused
 
 -- alias ...                        = player.player[0] -- gt; unused
 -- alias ...                        = player.player[1] -- gt; unused
@@ -235,7 +233,7 @@ alias is_prepared                   = object.number[1] -- gt; whether this falco
 alias announced_flag_take           = object.number[2] -- ctf; whether the flag-grabbed incident has already been sent for this flag
 alias is_banned                     = object.number[2] -- gt; whether this falcon has been marked for permanent upward ejection
 alias announced_flag_drop           = object.number[3] -- ctf; whether the flag-dropped incident has already been sent for this flag
-alias has_powerup                   = object.number[4] -- gt; on a player's biped: picked up a powerup (a new biped starts at 0, so it lasts until death)
+-- alias ...                        = object.number[4] -- gt; unused
 alias is_pusher                     = object.number[5] -- gt; whether this falcon is currently being used by a pusher
 -- alias ...                        = object.number[6] -- gt; unused
 -- alias ...                        = object.number[7] -- gt; unused
@@ -322,8 +320,6 @@ declare player.announce_start_timer         = 5                         -- ctf; 
 declare player.invincible_ticks             = 0                         -- gt; ticks elapsed while carrying the flag under opt_invulnerable_ticks
 declare player.engagement_ema               with network priority low   -- gt; smoothed win rate of this player's pusher/defender engagements
 declare player.performance                  with network priority low   -- gt; 0-100 combined performance score used by the MVP system
-declare player.powerup_distance             with network priority local = -1 -- gt; distance to the powerup tracked on this player this tick; -1 = none
-declare player.tracked_powerup              with network priority local -- gt; nearest powerup tracked on this player
 declare player.last_aa                      with network priority low   -- gt; the armor ability this player held last tick
 
 declare object.state                        with network priority low       -- ctf; flag state, see (flag_state) enum
@@ -332,7 +328,6 @@ declare object.announced_flag_take          with network priority local     -- c
 declare object.announced_flag_drop          with network priority local     -- ctf; whether the flag-dropped incident has already been sent for this flag
 declare object.zone                         with network priority low       -- ctf; flag zone, boundary centered on flag
 declare object.is_pusher                    with network priority low = 0   -- gt; whether this falcon is currently being used by a pusher
-declare object.has_powerup                  with network priority low       -- gt; on a player's biped: picked up a powerup
 declare object.spawned_aa                   with network priority low       -- gt; on an aa_spawn: the armor ability waiting on it
 declare object.last_carrier                 with network priority low       -- ctf; last player known to have carried this flag
 -- declare object.return_timer              = 0                             -- ctf; unused
@@ -505,17 +500,17 @@ on init: do
                 
                 if c_teleport.spawn_sequence == map_areas.sea_red then
                     if odd_round == 0 then
-                        c_teleport.set_waypoint_text("Sea Red")
+                        c_teleport.set_waypoint_text("Red Sea")
                     alt
-                        c_teleport.set_waypoint_text("Sea Blue")
+                        c_teleport.set_waypoint_text("Blue Sea")
                     end
                 end
                 
                 if c_teleport.spawn_sequence == map_areas.sea_blue then
                     if odd_round == 0 then
-                        c_teleport.set_waypoint_text("Sea Blue")
+                        c_teleport.set_waypoint_text("Blue Sea")
                     alt
-                        c_teleport.set_waypoint_text("Sea Red")
+                        c_teleport.set_waypoint_text("Red Sea")
                     end
                 end
                 
@@ -556,11 +551,11 @@ on init: do
                 end
 
                 if c_teleport.spawn_sequence == map_areas.road_red then
-                    c_teleport.set_waypoint_text("Road Red")
+                    c_teleport.set_waypoint_text("Red Road")
                 end
 
                 if c_teleport.spawn_sequence == map_areas.road_blue then
-                    c_teleport.set_waypoint_text("Road Blue")
+                    c_teleport.set_waypoint_text("Blue Road")
                 end
             end
         end
@@ -1764,15 +1759,19 @@ end
 
 --------------------------------------------------------------------------------
 -- WEAK WEAPON TRAITS:
--- apply buff traits to players holding one of the weakest weapons.
+-- apply buff traits to players holding one of the weakest weapons (on foot),
+-- or using a mounted or detached machine gun turret or plasma cannon.
 --------------------------------------------------------------------------------
 if opt_weak_weapon_traits == 1 then
     for each player do
         alias c_weapon  = allocate temporary object
         alias c_vehicle = allocate temporary object
+        alias buff      = allocate temporary number
         c_weapon  = current_player.get_weapon(primary)
         c_vehicle = current_player.get_vehicle()
+        buff      = 0
 
+        -- weak weapons and detached turrets, on foot
         if  c_vehicle == no_object
             and c_weapon.is_of_type(shotgun)
             or  c_weapon.is_of_type(concussion_rifle)
@@ -1782,7 +1781,18 @@ if opt_weak_weapon_traits == 1 then
             or  c_weapon.is_of_type(spiker)
             or  c_weapon.is_of_type(plasma_pistol)
             or  c_weapon.is_of_type(magnum)
+            or  c_weapon.is_of_type(detached_machine_gun_turret)
+            or  c_weapon.is_of_type(detached_plasma_cannon)
         then
+            buff = 1
+        end
+
+        -- mounted turrets (operated like a vehicle seat)
+        if c_vehicle.is_of_type(machine_gun_turret) or c_vehicle.is_of_type(plasma_cannon) then
+            buff = 1
+        end
+
+        if buff == 1 then
             current_player.apply_traits(weak_weapon_traits)
         end
     end
@@ -1806,8 +1816,18 @@ if harlan_version != no_object and harlan_version.spawn_sequence < 2 then
         alias c_teleport = allocate temporary object
         c_teleport = current_object
 
+        -- two-way custom teleporter pairs (hill marker to hill marker) never show a falcon count
+        alias is_two_way = allocate temporary number
+        is_two_way = 0
+        if  c_teleport.is_of_type(hill_marker)
+            and c_teleport.linked_teleport.is_of_type(hill_marker)
+        then
+            is_two_way = 1
+        end
+
         if  not c_teleport.is_of_type(capture_plate)
             and c_teleport.spawn_sequence > 0
+            and is_two_way == 0
         then
             alias has_falcon_match = allocate temporary number
             has_falcon_match = 0
@@ -2033,16 +2053,26 @@ end
 -- MVP ALERT:
 -- system that shows in the event-feed who the best performing player is.
 --------------------------------------------------------------------------------
-for each player do
-    alias c_player = current_player
+do -- keeps the announce temporary scoped to this section
+    alias announce_mvp = allocate temporary number
+    announce_mvp = 0
 
-    if mvp == no_player then
-        mvp = c_player
+    -- find the top performer first, so several players overtaking in one tick give one message
+    for each player do
+        alias c_player = current_player
+
+        if mvp == no_player then
+            mvp = c_player
+        end
+
+        if c_player.performance > mvp.performance and c_player != mvp then
+            mvp = c_player
+            announce_mvp = 1
+        end
     end
 
-    if c_player.performance > mvp.performance and c_player != mvp then
-        game.show_message_to(all_players, none, "%n is the current MVP! (%n/100)", c_player, c_player.performance)
-        mvp = c_player
+    if announce_mvp == 1 then
+        game.show_message_to(all_players, none, "%n is the current MVP! (%n%%)", mvp, mvp.performance)
     end
 end
 
@@ -2067,9 +2097,12 @@ for each player do
 
             c_distance = c_vehicle.get_distance_to(c_flag)
 
-            if c_distance <= 50 and c_flag.team != c_player.team then
+            if  c_distance <= 50
+                and c_flag.team != c_player.team
+                and c_flag.state == flag_state.carried
+            then
                 ui_falcon_alert.set_visibility(c_player, true)
-                ui_falcon_alert.set_text("Flag carriers cannot use falcon seats!")
+                ui_falcon_alert.set_text("Flag carriers cannot use Falcon seats!")
             end
         end
     end
@@ -2163,60 +2196,6 @@ if opt_flag_heal == 1 then
 end
 
 --------------------------------------------------------------------------------
--- CUSTOM POWERUP:
--- picking up a powerup labeled "powerup" applies powerup_traits until death.
---------------------------------------------------------------------------------
--- check each player's tracked powerup: if it's gone, they picked it up
-for each player do
-    alias c_biped = allocate temporary object
-    c_biped = current_player.biped
-
-    if current_player.powerup_distance >= 0 then
-        if current_player.tracked_powerup == no_object then
-            c_biped.has_powerup = 1
-        end
-
-        current_player.tracked_powerup  = no_object
-        current_player.powerup_distance = -1
-    end
-
-    -- stored on the biped, so it's gone when they die and respawn
-    if c_biped.has_powerup == 1 then
-        current_player.apply_traits(powerup_traits)
-    end
-end
-
--- for each powerup, find the closest player and track it on them
-for each object with label "powerup" do
-    alias closest_player = allocate temporary player
-    alias closest_dist   = allocate temporary number
-    closest_player = no_player
-    closest_dist   = 10
-
-    for each player do
-        if current_player.biped != no_object then
-            alias dist = allocate temporary number
-            dist = current_player.biped.get_distance_to(current_object)
-
-            if dist < closest_dist then
-                closest_dist   = dist
-                closest_player = current_player
-            end
-        end
-    end
-
-    -- unless this player already tracks a closer powerup
-    if closest_player != no_player then
-        if  closest_player.powerup_distance < 0
-            or closest_dist < closest_player.powerup_distance
-        then
-            closest_player.tracked_powerup  = current_object
-            closest_player.powerup_distance = closest_dist
-        end
-    end
-end
-
---------------------------------------------------------------------------------
 -- BETRAYERS:
 -- system that penalizes players who have committed more than a certain number of betrayals.
 -- Note: keep this at the bottom, since the last trait executed at every tick has priority.
@@ -2259,7 +2238,7 @@ if opt_betrayer_traits == 1 then
             c_player.plasma_grenades = 0
 
             c_player.biped.set_waypoint_icon(skull)
-            c_player.biped.set_waypoint_visibility(everyone)
+            c_player.biped.set_waypoint_visibility(allies)
         end
     end
 end
