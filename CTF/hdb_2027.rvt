@@ -1631,6 +1631,7 @@ for each object with label "blink_spawn" do
     if blink_spawn.blinkshot == no_object then
         blink_spawn.blinkshot = blink_spawn.place_at_me(monitor, "blinkshot", none, 0, 0, 0, none)
         blink_spawn.blinkshot.set_scale(150)
+        blink_spawn.blinkshot.set_waypoint_icon(bullseye)
         blink_spawn.blinkshot.set_waypoint_priority(low)
         blink_spawn.blinkshot.set_waypoint_visibility(everyone)
         blink_spawn.blinkshot.set_waypoint_range(0, 100)
